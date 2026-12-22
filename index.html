@@ -712,41 +712,54 @@ $('share').onclick=async()=>{
 const samples=new Map();
 // Fractures are clusters of impulses. Each stroke moves a different amount of loose shell.
 function makeSample(key,ctx=audio){
- const hard=key==='shell',rub=key==='rub',tick=key==='land',fold=key==='fold';
+ const hard=key==='shell',tap=key==='tap',crumb=key==='crumb',rub=key==='rub',tick=key==='land',fold=key==='fold';
  const t=types[kind],wet=1-t.dry,peel=key==='peel',squish=key==='squish';
- const sr=ctx.sampleRate,duration=tick?.09:hard?t.hits[t.hits.length-1]*.00121+.075:fold?.21:peel?.115:squish?.23:.144+wet*.04;
+ const sr=ctx.sampleRate,duration=tick?.09:tap?.15:crumb?.11:hard?t.hits[t.hits.length-1]*.00121+.075:fold?.21:peel?.115:squish?.23:.144+wet*.04;
  const buf=ctx.createBuffer(1,Math.ceil(sr*duration),sr),data=buf.getChannelData(0);
  function grain(time,len,freq,amp,attack=.00035,tail=5){
   let lo=0,hi=0,mid=0;
   const off=Math.floor(time*sr),n=Math.min(Math.ceil(sr*len),data.length-off);
-  const cutoff=1-Math.exp(-6.283*freq/sr),bass=1-Math.exp(-6.283*Math.min(460,freq*.24)/sr);
+  const cutoff=1-Math.exp(-6.283*freq/sr),bass=1-Math.exp(-6.283*Math.min(1400,freq*.46)/sr);
   for(let i=0;i<n;i++){
    lo+=cutoff*(2*R()-1-lo);mid+=cutoff*(lo-mid);hi+=bass*(mid-hi);
    data[off+i]+=(mid-hi)*amp*Math.min(1,i/(sr*attack))*Math.exp(-tail*i/n)*Math.min(1,(n-i)/(.002*sr))
   }
  }
+ function click(time,len,hz,amp){
+  const off=Math.round(time*sr),n=Math.min(Math.ceil(sr*len),data.length-off);if(n<=0)return;
+  let lo=0,hi=0;
+  const c1=1-Math.exp(-6.283*hz/sr),c2=1-Math.exp(-6.283*hz*.33/sr);
+  for(let i=0;i<n;i++){const x=2*R()-1;lo+=c1*(x-lo);hi+=c2*(lo-hi);
+   data[off+i]+=(lo-hi)*amp*Math.exp(-i/(sr*.0011))*Math.min(1,i/(sr*.0001))*Math.min(1,(n-i)/(sr*.001))}
+ }
+ function ping(time,f,tau,amp){
+  const off=Math.round(time*sr),n=Math.min(Math.ceil(sr*Math.min(.03,tau*6)),data.length-off);if(n<=0)return;
+  const w=6.283*f/sr;
+  for(let i=0;i<n;i++)data[off+i]+=amp*Math.sin(i*w)*Math.exp(-i/(sr*tau))*Math.min(1,i/(sr*.00012))
+ }
  const dry=t.dry,tone=t.tone*(.9+.2*R());
  function chip(t,a){
-  const hz=(980+R()*840)*tone;
-  grain(t,.014+R()*.016,hz,a*1.26,.00024);
-  // A tiny resonant knock gives each fracture a solid edge.
-  let off=Math.round(t*sr),w=6.283*(530+R()*540)*tone/sr;
-  for(let j=0;j<sr*.014&&j+off<data.length;j++){
-   data[j+off]+=.21*a*Math.sin(j*w)*Math.exp(-j/(sr*.0019))*Math.min(1,j/(sr*.00025))
-  }
-  grain(t+.0004,.005+R()*.009,4050+1600*R(),a*.58,.00012);
-  for(let j=0;j<3+dry*6;j++)grain(t+.002+R()**1.7*.039,.003+.008*R(),1400+R()*5500,a*(.07+.38*R()),.00015,3.9)
+  // 干脆的「咔」：两个极短脉冲 + 两个短促共鸣（不再用 500Hz 的塑料敲击）
+  click(t,.0045,(2600+R()*1800)*tone,a*1.05);
+  click(t+.0004+R()*.0009,.0035,(4200+R()*2400)*tone,a*.5);
+  ping(t,(1900+R()*1500)*tone,.0011,a*.5);
+  ping(t+.0004,(3300+R()*1800)*tone,.0008,a*.28);
+  // 小碎屑：几个 1-3ms 的脆粒
+  for(let j=0;j<1+dry*3;j++)click(t+.0015+R()**1.7*.022,.0022+R()*.002,(2200+R()*3600)*tone,a*(.07+.3*R()))
  }
- if(hard||tick){
-  const groups=tick?[0]:t.hits.map(v=>v*.001);
-  grain(0,.095,640*tone,.94,.0013);
-  for(let t of groups)chip(t*(.81+R()*.36),(.76+.44*R())*Math.exp(-t*7));
-  if(dry>.7)grain(.013,duration*.88,2450,.22,.017,3.3)
+ if(crumb){
+  for(let j=0;j<2+Math.round(dry*2+R()*2);j++)click(R()**.95*.04,.0022+.002*R(),(2400+R()*3600)*tone,.45+.5*R());
+  ping(0,(2600+R()*2000)*tone,.0009,.4)
+ }else if(hard||tap||tick){
+  const groups=tick||tap?[0]:t.hits.map(v=>v*.001);
+  grain(0,tap?.03:.05,(tap?520:420)*tone,tap?.52:.6,.0008,5);
+  for(let t of groups)chip(t*(tap?.16+.12*R():.81+R()*.36),tap?.7+.4*R():(.76+.44*R())*Math.exp(-t*7));
+  if(dry>.7&&!tap)for(let j=0;j<3;j++)click(.012+R()**.8*duration*.6,.0025,3000+R()*3000,.1+.12*R())
  }else{
   const center=duration*(.28+R()*.32);
-  grain(.003,duration*.93,(540+dry*1700)*tone,.24,.019+R()*.016,3);
-  grain(center*.54,duration*.51,kind===0?580:960,.21,.011,3.7);
-  for(let j=0;j<11+dry*15;j++){
+  grain(.003,duration*.62,(540+dry*1700)*tone,.19,.019+R()*.016,3.2);
+  grain(center*.54,duration*.32,kind===0?580:960,.16,.011,4);
+  for(let j=0;j<7+dry*8;j++){
    let t=R()*duration*.84;
    grain(t,.004+.021*R(),(700+R()*2950)*tone,(.055+.42*R()**5)*(.35+dry)*Math.sin(t/duration*3.14),.0008,4.5)
   }
@@ -756,22 +769,22 @@ function makeSample(key,ctx=audio){
  }
  if(!tick){
   // Stagger tiny air pockets. The soft core has no sustained pitch.
-  const count=peel?1:squish?4:hard?1:2;
+  const count=peel?1:squish?4:hard?1:(tap||crumb)?0:2;
   for(let j=0;j<count;j++){
    const start=Math.floor(sr*(peel?.005+R()*.05:duration*(.06+.66*R()))),hz=(195+R()*440)*tone;
-   const life=.0024+R()*.0037,level=(.046+.094*R())*wet*(squish?.73:peel?.49:hard?.17:.24);
+   const life=.0024+R()*.0037,level=(.03+.06*R())*wet*(squish?.73:peel?.49:hard?.17:.24);
    for(let i=0;i<sr*life*5&&start+i<data.length;i++){
     let z=i/sr;data[start+i]+=level*Math.sin(6.283*hz*z*(1+z*14))*Math.exp(-z/life)*Math.min(1,i/(sr*.0008))
    }
   }
   if(squish||peel){
-   grain(.004,duration*.86,620+540*dry,.34,.012,4);
+   grain(.004,duration*.6,620+540*dry,.28,.012,4);
    for(let j=0;j<5;j++)grain(.01+R()*.064,.017+R()*.023,1350+tone*520,.12+dry*.12,.0017,4)
   }
-  if(hard&&dry<.33)grain(.009,.126,410,.93,.017,3)
+  if(hard&&dry<.33)grain(.009,.07,410,.55,.017,3)
  }
  let peak=.001;for(let v of data)peak=Math.max(peak,Math.abs(v));
- const strength=(tick?.18:hard?.39+.32*dry:fold?.23:rub?.102:peel?.105:squish?.162:.145)*(.81+.19*R());
+ const strength=(tick?.18:tap?.34+.28*dry:crumb?.26+.18*dry:hard?.39+.32*dry:fold?.23:rub?.102:peel?.105:squish?.162:.145)*(.81+.19*R());
  for(let i=0;i<data.length;i++)data[i]=strength*Math.tanh(data[i]/peak*1.32);
  return buf
 }
@@ -811,7 +824,7 @@ function start(id,x,y,event){
  let p={id,x,y,bx:x,by:y,sx:x,sy:y,dx:0,dy:0,age:0,padSize:clamp(.99+((event?.width||1)-1)/150,.99,1.18),weight:clamp(event?.pressure||.5,.15,1),force:0,v:0,down:true,crack:0,r:0,dist:0,step:0,goo:0,run:0,bias:R()*2-1};
  p.soft=art.field[cell(x,y)]>140||points.some(q=>Math.hypot(q.x-x,q.y-y)<.1);
  p.travel=0;p.nextStroke=.067+R()*.062;p.lastRub=0;p.oldX=0;p.oldY=0;
- points.push(p);playMaterial(p.soft?(art.wear?.[cell(x,y)>>2]>8?'squish':'fold'):'shell',x,p.soft?.77:.94);wake()
+ points.push(p);playMaterial(p.soft?(art.wear?.[cell(x,y)>>2]>8?'squish':'fold'):'tap',x,p.soft?.77:.68+.3*p.weight);wake()
 }
 function release(id){
  for(let p of points)if(p.id===id&&p.down){
@@ -865,7 +878,9 @@ function burst(p,n){
  let color=art.p.slice(o,o+3);
  let chunk=n>=12&&i<3;
  flakes.push({chunk,u,w,x,y,z:.061,vx:v*dx,vy:v*dy*.78,vz:R()*.62+.36,age:0,r:chunk?.017+R()*.02:.002+R()**2*.012,a,spin:R()*18-9,color,rest:0,ratio:.3+R()*.57})
- }}
+ }
+ if(!p.soft&&n>1)playMaterial('crumb',p.x,clamp(.16+.05*n,.2,.62),.86+R()*.3)
+}
 function dust(dt){
  let g=bits.getContext('2d');g.clearRect(0,0,W,H);
  for(let f of flakes){
@@ -998,6 +1013,7 @@ function evolve(p,dt){
  if(p.step===2&&opened&&p.age>.192){p.step++;if(!p.soft)playMaterial('cream',p.x,.52)}
  if(p.step===3&&p.age>.32){p.step++;if(!p.soft&&art.dry>.38)burst(p,6)}
  if(p.step===4&&p.down&&p.age>.54&&!p.slid){p.step++;playMaterial(art.dry>.58?'fold':'squish',p.x,.51,.87+art.dry*.21)}
+ if(p.down&&p.age>.58&&p.age-(p.lastMove||0)>.34&&p.age>(p.nextHold||0)){p.nextHold=p.age+.24+R()*.16;playMaterial(p.soft?'squish':'fold',p.x,clamp(.14+.26*p.goo+.2*p.run,.14,.5),.85+R()*.22)}
  if(p.down&&p.dist>.027){
   let wear=art.wear[cell(p.x,p.y)>>2];
   let fresh=hit(p.x+p.oldX*.096,p.y+p.oldY*.096)&&art.field[cell(p.x+p.oldX*.096,p.y+p.oldY*.096)]<105;
@@ -1007,7 +1023,7 @@ function evolve(p,dt){
   p.sx=p.x;p.sy=p.y;p.still=0;p.run*=.41;
   if(p.age-p.lastRub>.11+.065*art.dry && (p.turn||p.travel>p.nextStroke)){
    let gritty=R()<(art.dry*.8+(p.turn?.55:.18))*Math.exp(-wear*.09);
-   let type=fresh?'shell':gritty?'fold':p.turn||R()<.29?'squish':'rub';
+   let type=fresh?'shell':p.turn?'squish':gritty?'fold':speed<.45?'squish':'rub';
    if(fresh)burst(p,5);
    playMaterial(type,p.x,(fresh?.48:gritty?.79:.89)*(.48+.52*speed),.75+speed*.29+R()*.09);
    p.lastRub=p.age;p.nextStroke=.125+R()*.20;p.travel=0;p.turn=false
