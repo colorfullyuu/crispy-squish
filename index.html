@@ -311,7 +311,7 @@ function sizeGame(){
 function choose(i,first=false){
  trim(i);if(!types[i].c||(types[i].hi===false&&highReady(i)))prepare(types[i],i);
  points=[];flakes=[];kind=i;art=types[i];sizeGame();
- if(!hi[i<4?'food':'bakery'])loadOne(i<4?'food':'bakery');
+ if(!first&&!hi[i<4?'food':'bakery'])loadOne(i<4?'food':'bakery');
  trails=art.marks??=[];art.field??=new Uint8Array(N*N*4);art.wear??=new Uint8Array(N*N);dirty=true;
  shelf(i>>2);updateCount();
  showTip();swap=first?0:performance.now();seed=art.seed??=R()*10;
@@ -1046,7 +1046,7 @@ function frame(t){
  }else fallback(squash,jump);
  shadow(0,0,0,squash,jump);
  dust(dt);
- if(!$('loading').hidden){$('loading').hidden=true;requestAnimationFrame(upgrade)}
+ if(!$('loading').hidden){$('loading').hidden=true;requestAnimationFrame(()=>{document.readyState==='complete'?upgrade():addEventListener('load',upgrade,{once:true})})}
  if(points.length||flakes.length||s<.62)anim=requestAnimationFrame(frame)
 }
 function fallback(sq,jump){
